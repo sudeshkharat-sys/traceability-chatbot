@@ -84,17 +84,18 @@ async def login(payload: LoginDto):
         result = get_auth_service().login(payload.username, payload.password)
         rate_limit.clear(payload.username)
         token = create_token(result["user_id"])
-        response = JSONResponse(
-            content={
-                "user_id": result["user_id"],
-                "username": result["username"],
-                "first_name": result["first_name"],
-                "last_name": result["last_name"],
-                "role": result["role"],
-                "token": "" if cookie_auth_enabled() else token,
-                "message": "Login successful",
-            }
-        )
+        body = {
+            "user_id": result["user_id"],
+            "username": result["username"],
+            "first_name": result["first_name"],
+            "last_name": result["last_name"],
+            "role": result["role"],
+            "message": "Login successful",
+        }
+        # In cookie mode the token is NOT in the body at all (no "token" key).
+        if not cookie_auth_enabled():
+            body["token"] = token
+        response = JSONResponse(content=body)
         if cookie_auth_enabled():
             response.set_cookie(
                 AUTH_COOKIE_NAME,
