@@ -18,16 +18,15 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["auth"])
 
 # --- httpOnly-cookie sessions (VAPT: "sensitive data in web storage") -------
-# Off by default. With AUTH_COOKIE_MODE=true the signed token is sent as an
-# httpOnly cookie and left OUT of the JSON body, so browser JavaScript never
-# sees it and the frontend has nothing to put in sessionStorage. The frontend
-# needs no rebuild flag: it only stores a token when the login reply has one.
+# On by default. The signed token is sent as an httpOnly cookie and left OUT of
+# the JSON body, so browser JavaScript never sees it. The frontend does not
+# store any token; it relies on this cookie (needs HTTPS).
 # Rollback: set AUTH_COOKIE_MODE=false and restart the app container.
 AUTH_COOKIE_NAME = "session"
 
 
 def cookie_auth_enabled() -> bool:
-    return os.getenv("AUTH_COOKIE_MODE", "false").lower() == "true"
+    return os.getenv("AUTH_COOKIE_MODE", "true").lower() == "true"
 
 
 def _cookie_samesite() -> str:
@@ -127,13 +126,14 @@ async def reset_password(payload: ResetPasswordDto):
         raise HTTPException(status_code=429, detail=f"Too many failed attempts. Try again in {wait // 60 + 1} minute(s).")
     db = StateDBConnector()
     existing = db.execute_query(AuthQueries.CHECK_USERNAME_EXISTS, {"username": payload.username})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Username not found")
-    # Verify current password
-    rows = db.execute_query(AuthQueries.GET_PASSWORD_HASH, {"username": payload.username})
-    stored_hash = rows[0][0] if rows else None
+    # Unknown username and wrong password give the SAME reply, so an attacker
+    # cannot use this endpoint to find out which usernames exist.
+    stored_hash = None
+    if existing:
+        rows = db.execute_query(AuthQueries.GET_PASSWORD_HASH, {"username": payload.username})
+        stored_hash = rows[0][0] if rows else None
     valid, _ = verify_password(payload.current_password, stored_hash)
-    if not valid:
+    if not existing or not valid:
         rate_limit.record_failure(payload.username)
         raise HTTPException(status_code=401, detail="Current password is incorrect. Please contact your admin.")
     rate_limit.clear(payload.username)

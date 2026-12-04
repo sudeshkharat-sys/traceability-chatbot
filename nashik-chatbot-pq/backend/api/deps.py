@@ -6,6 +6,7 @@ frontend/src/services/api/authService.js.
 """
 
 import logging
+import os
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request
@@ -40,9 +41,10 @@ def _extract_token(request: Request) -> Optional[str]:
         or request.headers.get("x-requested-with")
     ):
         return cookie
-    # Query-param fallback for GET only: browser-driven downloads and 3D model
-    # loaders cannot set headers.
-    if request.method == "GET":
+    # Query-param fallback for GET only (tokens in URLs leak into logs and
+    # history), so it is switched off when cookie mode is on: the browser sends
+    # the cookie itself for downloads and 3D model loaders.
+    if request.method == "GET" and os.getenv("AUTH_COOKIE_MODE", "true").lower() != "true":
         return request.query_params.get("access_token")
     return None
 
