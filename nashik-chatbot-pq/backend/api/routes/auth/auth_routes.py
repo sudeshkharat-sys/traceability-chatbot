@@ -21,7 +21,7 @@ router = APIRouter(tags=["auth"])
 # On by default. The signed token is sent as an httpOnly cookie and left OUT of
 # the JSON body, so browser JavaScript never sees it. The frontend does not
 # store any token; it relies on this cookie (needs HTTPS).
-# Rollback: set AUTH_COOKIE_MODE=false and restart the app container.
+# Do NOT set this to false with the current frontend: login would stop working.
 AUTH_COOKIE_NAME = "session"
 
 
