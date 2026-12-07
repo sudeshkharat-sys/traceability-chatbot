@@ -21,6 +21,10 @@ COPY frontend/ ./
 RUN ls -la && ls -la src/ && ls -la src/assests/ && ls -la src/components/
 
 # Build React application
+# VAPT: no source maps in the build. For a debug build use:
+#   docker compose build --build-arg GENERATE_SOURCEMAP=true
+ARG GENERATE_SOURCEMAP=false
+ENV GENERATE_SOURCEMAP=$GENERATE_SOURCEMAP
 RUN npm run build
 
 # Stage 2: Python Backend with Frontend Build

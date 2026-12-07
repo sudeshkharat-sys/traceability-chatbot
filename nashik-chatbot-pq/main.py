@@ -154,8 +154,10 @@ def create_app() -> FastAPI:
                     and os.getenv("ENABLE_API_DOCS", "false").lower() != "true":
                 raise HTTPException(status_code=404, detail="Not Found")
             # Check if actual file exists in build dir
-            file_path = frontend_path / full_path
-            if file_path.is_file():
+            # Path traversal guard (VAPT): "/%2fetc%2fpasswd" must not escape the build dir.
+            # Resolve the path and only serve it if it is still inside frontend_path.
+            file_path = (frontend_path / full_path).resolve()
+            if file_path.is_relative_to(frontend_path.resolve()) and file_path.is_file():
                 return FileResponse(file_path)
             
             # Otherwise serve index.html (client-side routing)

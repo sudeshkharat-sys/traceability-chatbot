@@ -105,3 +105,19 @@ workspace listing the parts/sources that failed, so an error is never shown as a
 
 **Caution about my earlier advice:** the user has no Docker/sudo on the server and deploys through Bitbucket `main`
 (see Deployment facts). Backup/deploy commands that need `docker` must be run by whoever has server access.
+
+## VAPT round 3 (Acunetix scan, `pfmea_ai/test3.pdf`, scanned Dec 4 after Friday's auth commits)
+**Findings:** Critical lodash 4.17.21 (CVE-2026-4800); High path traversal / LFI (`GET /%2fetc%2fpasswd` returned the file);
+Medium `/uploads/` folder listing, lodash prototype pollution, HSTS, weak TLS ciphers; Informational CSP/COOP/COEP/CORS `*`/source maps.
+**Cause of traversal:** `main.py` SPA catch-all did `frontend_path / full_path`; a path starting with `/` replaces the base in pathlib.
+**Fixed (all safe, no DB touched):**
+- `main.py`: resolved path must stay inside the build dir (`is_relative_to`).
+- `nginx.uat.conf`: `autoindex off` on `/uploads/` (direct file links still work). Debug: set `autoindex on;` + `nginx -s reload`.
+- `frontend/package.json`: `overrides` lodash `^4.18.0` (lock now 4.18.1). Rebuild frontend and click every module before deploy.
+- `Dockerfile`: `GENERATE_SOURCEMAP=false` by default. Debug build: `--build-arg GENERATE_SOURCEMAP=true`.
+**Deliberately NOT changed (can break the app):**
+- CSP tightening: could blank Z-Stage 3D viewer (blob:/workers), PDF.js worker, Teams `frame-ancestors`. Use `Content-Security-Policy-Report-Only` first.
+- `Access-Control-Allow-Origin: *` on `/uploads/`: it only controls other websites READING files, NOT uploading. Restrict only after checking Teams/other origins load them.
+- TLS cipher list: removing too many can lock out old browsers / Zscaler. Remove only weak ones, test from a company laptop.
+**Rule we follow:** every hardening change should have a way for us to turn it off for debugging (env var, build arg, or one clearly commented nginx line) while the default stays safe.
+**Open:** the scan report contains a live `session=` cookie; if that account is active, treat it as exposed.
