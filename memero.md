@@ -121,3 +121,8 @@ Medium `/uploads/` folder listing, lodash prototype pollution, HSTS, weak TLS ci
 - TLS cipher list: removing too many can lock out old browsers / Zscaler. Remove only weak ones, test from a company laptop.
 **Rule we follow:** every hardening change should have a way for us to turn it off for debugging (env var, build arg, or one clearly commented nginx line) while the default stays safe.
 **Open:** the scan report contains a live `session=` cookie; if that account is active, treat it as exposed.
+
+**Round 3 addendum (nginx.uat.conf):**
+- `/uploads/` location now repeats HSTS + `X-Content-Type-Options`. Reason: nginx drops ALL server-level `add_header` lines in a location that has its own `add_header`, so the scan flagged HSTS only on `/uploads/` URLs.
+- Removed CBC cipher `ECDHE-RSA-AES256-SHA384` (the one cipher Acunetix named). Four GCM ciphers remain. If an old client or Zscaler fails to connect, add it back and `nginx -s reload`.
+- Other headers (X-Frame-Options, Referrer-Policy, CSP) are also dropped on `/uploads/` for the same reason; not repeated yet.
