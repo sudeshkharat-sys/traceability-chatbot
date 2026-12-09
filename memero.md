@@ -130,3 +130,52 @@ Medium `/uploads/` folder listing, lodash prototype pollution, HSTS, weak TLS ci
   Both also repeated inside `/uploads/` (same add_header inheritance reason). Frontend has no camera/mic/location/fullscreen code.
   If a future feature needs one of them (for example video recording), remove it from the Permissions-Policy line and reload nginx.
   `nginx.conf` (non-UAT) was not changed.
+
+## Deployment facts and how we send changes (learned Dec 9 2026)
+**Two folders, two repos (they do NOT share git history, so never merge one into the other):**
+- Local git folder = GitHub repo, branch `vapt-fixes`. Code is in the `nashik-chatbot-pq` sub-folder. We work and test here.
+- Server folder = Bitbucket `main`. Its root IS `nashik-chatbot-pq`, so GitHub `nashik-chatbot-pq/X` maps to server folder `X`.
+- Bitbucket `main` is what the server deploys from. Nothing is live until it is pushed there and redeployed.
+- Never copy into the server folder: `memero.md`, `.claude`, `pfmea_ai/` (scan reports), `package-lock.json`, `.env`, `ssl`, keys.
+  (`package-lock.json` is skipped on purpose: the Docker build runs `npm install`, which reads the lodash `overrides`.)
+- UAT nginx uses `nginx.conf` in the server folder (compose mounts `./nginx.conf`). `nginx.uat.conf` exists only in GitHub; it is
+  not in the server folder. Do not copy it over `nginx.conf` (server name and other lines may differ). Make small edits instead.
+
+**How we verify and send, step by step (Git Bash):**
+1. Local folder: make a patch of only our commits for the code files:
+   `git diff <first-commit>~1 <last-commit> -- nashik-chatbot-pq/main.py nashik-chatbot-pq/Dockerfile nashik-chatbot-pq/frontend/package.json > ~/vapt3.patch`, then `cat` it and read every `+`/`-` line.
+2. Server folder: `git status` must be clean and `git pull` done. Then `git apply --check -p2 <patch>`. Only on "OK" apply it.
+   `git apply -p2 --include='main.py' --include='frontend/package.json' <patch>` applies chosen files only.
+3. If one file does not apply (the Dockerfile did): insert the lines with a small `awk`/`sed` command, first checking the anchor line
+   appears exactly once (`grep -n`). Never overwrite a whole file with the local copy (it can erase server-side changes).
+4. `git diff` and `git status --short`: only the expected files, small numbers. Then commit. Check with `git show --stat HEAD`.
+5. Windows shows "LF will be replaced by CRLF": harmless line-ending warning.
+6. `git push` to Bitbucket `main` starts the deploy.
+
+**Server deploy steps (Linux, Azure Bastion):**
+1. `git pull`, then `git log --oneline -3` to confirm our commits.
+2. `docker compose down` (NEVER add `-v`: it deletes Postgres, Neo4j and uploads data).
+3. `docker volume ls | grep frontend-build`, then `docker volume rm <that name>` (only this one). Without it nginx keeps serving the OLD frontend.
+4. `docker compose build`, then `docker compose up -d`. Down+up recreates nginx, so it reads the new `nginx.conf`.
+5. `docker compose ps`, `docker exec traceability-nginx nginx -t`.
+6. Rollback of an nginx change: `git revert <commit>`, push, repeat steps 1-4.
+
+**Checks after deploy (run ON the server with localhost; the server cannot resolve its own public name):**
+- `curl -sk -o /dev/null -w "%{http_code}\n" https://localhost/` -> 200
+- `curl -sk -o /dev/null -w "%{http_code}\n" https://localhost/uploads/` -> 403 (folder list closed; file links and uploads still work)
+- `curl -sk "https://localhost/%2fetc%2fpasswd" | head -c 200` -> starts with `<!doctype html>`, never `root:x:0`
+- `curl -skI https://localhost/ | grep -i "strict-transport\|referrer\|permissions"` -> 3 headers
+- Source map: get the main js name from `curl -sk https://localhost/ | grep -o 'main\.[a-z0-9]*\.js'`, then HEAD `/static/js/<name>.map` -> 404
+- Browser: log in, open each card, upload one file and open it again, F12 console has no red errors; open the site from a company laptop (Zscaler).
+- A blank page at `/%2fetc%2fpasswd` in the browser is correct (React shows nothing for that path).
+
+**Known harmless issue:** nginx shows `(unhealthy)` in `docker compose ps`. The healthcheck runs `wget http://localhost/health` on port 80,
+which redirects to the public name, and the server cannot resolve it ("bad address"). Users are not affected (`restart: unless-stopped`
+does not restart for unhealthy). Not caused by VAPT changes. Possible later fix: healthcheck to `https://localhost/health` with
+`--no-check-certificate`. Do it in a separate change, not during retest.
+
+**Local Neo4j note:** a local Neo4j on a laptop is empty (traceability answers say "no data"). Real graph data is on the server. For local tests
+either point `NEO4J_URL` in the local `.env` at the server Neo4j (read-only questions only; never run `scripts/data_loading.py` against it) or use UAT.
+
+**Status after Dec 9 deploy:** all Critical/High/Medium findings of the Dec 4 Acunetix scan are fixed and checked on the server. Still open
+(Informational): CSP (6), CORS `*` on /uploads/, COOP, COEP. Next: testers re-run the scan; justify or fix the open ones (CSP report-only first).
