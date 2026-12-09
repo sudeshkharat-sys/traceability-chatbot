@@ -126,3 +126,7 @@ Medium `/uploads/` folder listing, lodash prototype pollution, HSTS, weak TLS ci
 - `/uploads/` location now repeats HSTS + `X-Content-Type-Options`. Reason: nginx drops ALL server-level `add_header` lines in a location that has its own `add_header`, so the scan flagged HSTS only on `/uploads/` URLs.
 - Removed CBC cipher `ECDHE-RSA-AES256-SHA384` (the one cipher Acunetix named). Four GCM ciphers remain. If an old client or Zscaler fails to connect, add it back and `nginx -s reload`.
 - Other headers (X-Frame-Options, Referrer-Policy, CSP) are also dropped on `/uploads/` for the same reason; not repeated yet.
+- `nginx.uat.conf`: `Referrer-Policy` changed to `strict-origin-when-cross-origin`; added `Permissions-Policy` (camera, microphone, geolocation, payment, usb off).
+  Both also repeated inside `/uploads/` (same add_header inheritance reason). Frontend has no camera/mic/location/fullscreen code.
+  If a future feature needs one of them (for example video recording), remove it from the Permissions-Policy line and reload nginx.
+  `nginx.conf` (non-UAT) was not changed.
