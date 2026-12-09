@@ -179,3 +179,36 @@ either point `NEO4J_URL` in the local `.env` at the server Neo4j (read-only ques
 
 **Status after Dec 9 deploy:** all Critical/High/Medium findings of the Dec 4 Acunetix scan are fixed and checked on the server. Still open
 (Informational): CSP (6), CORS `*` on /uploads/, COOP, COEP. Next: testers re-run the scan; justify or fix the open ones (CSP report-only first).
+
+## Data security and Azure OpenAI (Dec 9 2026) - PENDING: discuss with manager first, do NOT change yet
+**Context:** in the QLense call the business said the data is private and asked how it is kept safe.
+
+**Azure OpenAI and training (to confirm before promising):**
+- As far as we know, Microsoft's Azure OpenAI terms say prompts and answers are not used to train OpenAI or Microsoft
+  models and are not shared with OpenAI. Microsoft may keep prompts up to 30 days for abuse monitoring; a company can apply
+  to switch that off ("modified abuse monitoring").
+- Could not open Microsoft's page from the Claude session (learn.microsoft.com blocked). Check the current page
+  "Data, privacy, and security for Azure OpenAI Service" and ask IT: which Azure region, and is abuse monitoring off.
+- The app uses Azure OpenAI (`AZURE_CHAT_ENDPOINT`), not public OpenAI.
+
+**What really goes to the model:** the user's question PLUS the matching data rows (for example warranty rows with dealer
+verbatim, part, vendor). So "data never leaves our server" is NOT true. True statement: it goes only to the company's own
+Azure OpenAI resource and is not used for training (once confirmed).
+
+**What we can assure today (checked in code):** runs on the company Azure server in Docker; uploads stored in our Postgres;
+HTTPS; login + server-side role checks; httpOnly cookie sessions; login rate limit; QLense search filters by `user_id`
+(each user sees only their own uploads); generic errors, no usernames in logs; VAPT in progress.
+
+**Gaps to discuss with manager (not changed yet):**
+1. `docker-compose.yml` publishes ports on all interfaces: Postgres 5432, Neo4j 7474/7687, OpenSearch 9200/9600,
+   backend 5000 (bypasses nginx). OpenSearch has `plugins.security.disabled=true` (no password).
+   If Azure firewall (NSG) does not block these, the databases can be read directly from the network.
+   Possible fix (later, after approval): bind them to `127.0.0.1:<port>:<port>` or remove the port lines; nginx keeps 80/443.
+   Before changing: check who/what uses these ports directly (for example someone connecting to Neo4j 7474 from a laptop).
+2. Password hashing upgrade is behind `PASSWORD_HASH_UPGRADE` (off by default). Check it is on in UAT/production.
+3. Encryption at rest and backups: unknown from the repo. Ask IT.
+
+**Suggested line for the business (after confirming with IT):** QLense runs on our company Azure server. Only logged-in
+users with the right role see data, and each user sees only their own uploads. For answers, the question and the matching
+records go to our company's Azure OpenAI resource, which under Microsoft's terms is not used to train models or shared
+with OpenAI. Region and abuse-monitoring settings are being confirmed with IT; open database ports are being closed as part of VAPT.
