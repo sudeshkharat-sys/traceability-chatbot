@@ -212,3 +212,57 @@ HTTPS; login + server-side role checks; httpOnly cookie sessions; login rate lim
 users with the right role see data, and each user sees only their own uploads. For answers, the question and the matching
 records go to our company's Azure OpenAI resource, which under Microsoft's terms is not used to train models or shared
 with OpenAI. Region and abuse-monitoring settings are being confirmed with IT; open database ports are being closed as part of VAPT.
+
+## QLense: how the two agents and the document pipeline work (discussed Dec 10 2026)
+**Two separate agents (landing page cards):**
+- "Qlense guideline and standard" (`feature=guideline`) = `StandardsGuidelinesAgent`. Only document Q&A: tools `search_standards`, `think`, `write_todos`.
+  Output events: thinking, progress, token, citations, error. ALL retrieved chunks are sent as citations (no filtering).
+- "QLense Assistant" (`feature=qlense`) = `QLenseAgent`, two phases.
+  Phase 1: `search_quality_issues` runs FIXED SQL (not LLM-written) over 5 tables (Warranty, RPT, GNOVAC, RFI, eSQA), filtered by `user_id`,
+  up to 100 rows per table, table is rendered by the UI from the tool result (LLM never retypes rows).
+  Phase 2 (only after the user asks): `search_standards` over the `Problem_Solved` PDFs; the prompt forbids inventing a fix;
+  citations are kept only if the document name appears in the answer text.
+- Both agents share ONE tool (`search_standards`) and ONE index setting (`OPENSEARCH_INDEX_NAME`; code default `qlense_assistant_index`,
+  `.env.example` says `standard_guidelines_index`). Check what the real server `.env` has: Guidelines and Assistant may be reading the same index.
+
+**Document pipeline (no SharePoint or Google code exists in the repo):**
+1. Files sit in a LOCAL folder (`DOCUMENT_INPUT_DIRECTORY`; Assistant PDFs in `data_qlense/Problem_Solved/`). Scanner reads only `*.pdf`/`*.Pdf`,
+   not sub-folders, not docx/xlsx/pptx. Someone must copy files in by hand.
+2. `invoke scrape-documents`: SHA256 hash per file, row in Postgres `scraped_docs` with status `incomplete`.
+   Edited file = new hash = new row; old chunks are NOT deleted (old and new text can both be searchable).
+3. `invoke create-embeddings`: Docling converts PDF (OCR off, tables on, 300 s timeout) -> HybridChunker (tables as Markdown, headings kept)
+   -> Azure OpenAI embeddings (`text-embedding-ada-002`) -> OpenSearch (faiss, batches of 50, id `{doc_id}_{n}`) + copy in Postgres `chunks`.
+   Chunk hash skips unchanged chunks. Document becomes `complete` only with zero errors. Scanned (image) PDFs give empty text because OCR is off.
+4. Question time: embed the question, OpenSearch returns top 5 chunks (max 10), LLM answers from them.
+**Why OpenSearch (our reasoning, not written in the repo):** fast nearest-meaning vector search, keyword search possible, metadata stored with
+each vector, self-hosted in Docker. Postgres only does bookkeeping (`scraped_docs`, `chunks`). OpenSearch container uses about 5 GB RAM.
+**Answers are only as current as the last ingestion.** Ask the data owner: who copies files in, and who re-runs the two invoke commands?
+
+## QMS data plan (requirements from the team, Dec 10 2026) - design only, nothing built yet
+**Requirements heard:** data in a Google Cloud Storage (GCS) bucket; cross-product functionality; compliance; data privacy; a BRD;
+chat agent and queries must reach the bucket content; QMS file types mp4, xls, docx, zip, pptx; data includes part parameter measurements.
+**Design:** GCS bucket -> sync job (read-only service account) -> catalog table in Postgres + local copy -> classify by type ->
+docx/pptx/pdf: Docling -> chunks -> OpenSearch; xls/xlsx: rows into Postgres tables + fixed-SQL tool (like `search_quality_issues`);
+zip: unpack safely (size, file count, depth limits, no zip-slip) then route each inner file; mp4: speech-to-text, phase 2 only if needed.
+**Decisions taken as advice:**
+- The chat agent should NOT call the bucket directly. It queries OpenSearch (text) and a Postgres catalog (file list). Only the sync job holds bucket credentials.
+- Measurements go to SQL, not vectors (exact values, ranges, pass/fail need maths).
+- Cross-product: put `product`, `model`, `plant`, `part_no`, `doc_type`, `source`, `allowed_roles` as metadata on every chunk and row; tools take optional filters.
+  Prefer a separate QMS index (or a metadata filter). Today `search_standards` is fixed to one global index.
+- Use the GCS `generation` number and md5 to detect replaced files, and delete old chunks of a replaced file.
+- Spreadsheets need a mapping per template (merged cells, units, header rows). Need sample files before designing columns.
+**Privacy gaps found in today's code (see also the Azure section above):**
+1. Chat REST/WebSocket (`/conversations/.../ws`) trusts `user_id` (default 1) and `agent_type` sent by the browser; no token or role check there.
+   Other modules use `require_modules(...)`. The landing-page role check is only in the browser.
+2. OpenSearch security is disabled and port 9200 is published (same for Postgres 5432, Neo4j).
+3. No per-document permission: any user of an agent can retrieve any chunk in its index. Fix: `allowed_roles` on chunks + filter at search time.
+4. Chunks and answers go to Azure OpenAI (policy question for the manager).
+5. Guidelines agent returns all retrieved chunks as citations. 6. No audit table of who asked what.
+**BRD outline:** purpose/users, in/out of scope, data sources (bucket, folders, owner, update rate), functional needs, metadata, access control,
+privacy and compliance (name the standards, for example ISO 9001 / IATF 16949, to be confirmed), non-functional (volume, speed, audit, retention),
+acceptance criteria (for example 20 real questions with known answers), risks.
+**Questions to ask the manager:** what "bucket access directory by chat agent and query" means; bucket name, layout, size; what "cross product" means;
+which compliance standards; may QMS text go to Azure OpenAI; who sees which folders; do the mp4 files matter; sample xlsx files and the BRD;
+which agent should serve QMS (Guidelines, Assistant, or a new third one).
+**Suggested order:** (1) token + role check on the chat WebSocket, (2) close DB/OpenSearch ports, (3) manager answers, (4) GCS sync job,
+(5) metadata + `allowed_roles` in ingest and search, (6) xlsx measurements, (7) zip, (8) mp4 only if justified.
