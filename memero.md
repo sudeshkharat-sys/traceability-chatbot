@@ -266,3 +266,29 @@ which compliance standards; may QMS text go to Azure OpenAI; who sees which fold
 which agent should serve QMS (Guidelines, Assistant, or a new third one).
 **Suggested order:** (1) token + role check on the chat WebSocket, (2) close DB/OpenSearch ports, (3) manager answers, (4) GCS sync job,
 (5) metadata + `allowed_roles` in ingest and search, (6) xlsx measurements, (7) zip, (8) mp4 only if justified.
+
+## QMS meeting 2 notes (Dec 2026) - requirements and open questions, design only
+**What the QMS team said about today:**
+- Portal documents should be separated by user / role. Current QMS has NO separation.
+- Users upload files into their Google bucket in no fixed order.
+- File names look like `<name>` + date and time stamp of the release.
+- Released and unreleased documents sit in the SAME bucket. There is no property or label that tells them apart.
+
+**What they want:**
+- Snapshot logic, data segregation and aggregation.
+- Mapping of data to QMS user and role (who can see which documents).
+- A scheduler that runs every 24 hours, finds new or updated documents, fetches them and puts them in the vector DB (knowledge base).
+- Only RELEASED (verified) documents must be used. Unreleased documents must never reach the chat.
+
+**Question from the QMS team:** the data is on Google and our app is on an Azure VM. How will it connect and fetch?
+Options to explain: (a) mount the bucket on the VM, (b) a sync job that logs in to Google with a read-only service account.
+Our advice from the earlier design: option (b). The sync job is the only part with Google credentials; the chat agent never touches the bucket.
+A mount makes the bucket look like a local folder, so it is harder to control and audit.
+
+**Open points to settle with them:**
+- How do we know a document is released? Ask for one of: a separate folder or bucket for released files, a label/metadata on the file, or a list (index file) of released documents. File name alone is not safe.
+- Which role or user may see which folder or document type (need the mapping table from them).
+- What "snapshot" means: a copy of the released set at a point in time (so answers are repeatable and can be audited)?
+- A data-safety review: outbound only from Azure to Google, key stored safely, no open ports, audit log of what was fetched.
+
+**To do before next meeting:** make an architecture diagram (GCS bucket -> sync scheduler every 24 h -> released-only filter -> catalog in Postgres -> chunks with role metadata in OpenSearch -> chat agent with role filter). Main concern to show: data safety.
