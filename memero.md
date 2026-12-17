@@ -292,3 +292,29 @@ A mount makes the bucket look like a local folder, so it is harder to control an
 - A data-safety review: outbound only from Azure to Google, key stored safely, no open ports, audit log of what was fetched.
 
 **To do before next meeting:** make an architecture diagram (GCS bucket -> sync scheduler every 24 h -> released-only filter -> catalog in Postgres -> chunks with role metadata in OpenSearch -> chat agent with role filter). Main concern to show: data safety.
+
+## QMS glossary and "why sync, not mount" (explained Dec 2026, for the manager meeting)
+**Plain terms**
+- **Bucket / object:** Google's word for a cloud folder and the files in it. Not a normal disk: every read is a request over the internet and needs a login.
+- **Mount:** make a non-local storage look like a local folder (like a USB drive shown as `E:`). The bucket would appear at e.g. `/mnt/qms-bucket`. It looks local but every read is secretly a network call.
+- **FUSE driver (`gcsfuse`):** FUSE = "Filesystem in USErspace", a Linux feature that lets a normal program pretend to be a disk. The driver translates "read this file" into Google web requests. Cost: extra software to secure, always running, holds the Google login in memory, in Docker often needs extra privileges.
+- **md5:** a fingerprint of the file content. Same content = same code; one changed letter = a different code. Google stores it. We compare it with yesterday's to find changed files. Good for spotting changes, not used as a security lock.
+- **generation number:** a number Google gives each version of a file; a replaced file gets a new, larger number. generation says "a new version exists", md5 says "content really changed". Store both for audit.
+- **Service account:** a login for a program, not a person. Give it a read-only role (Storage Object Viewer) on that one bucket only. If leaked, someone can read but not change or delete.
+- **Sync job + 24 h scheduler:** log in, list files, keep only RELEASED, compare md5/generation, download new or changed, chunk and embed into OpenSearch, write a log line per file. Runs a few minutes, then stops.
+- **Chunk / embedding / vector DB:** document cut into small pieces; each piece turned into numbers that capture meaning; OpenSearch finds the closest pieces to a question. The chat reads this, never the bucket.
+- **Inbound / outbound:** the direction a connection STARTS, not where data flows. Outbound = our VM dials out (to Google). Inbound = someone dials in to our VM.
+- **NSG:** Azure firewall with separate inbound and outbound rule lists.
+
+**Mount vs sync** (a mount can also be read-only; the real choice is a live mount vs a scheduled copy)
+1. Released and unreleased files share one bucket. A mount exposes all of them to the app; sync copies only released ones, so unverified files never enter our system.
+2. We need the data in the vector DB, not live reads; the copy-and-process job is needed anyway.
+3. A mount ties chat uptime to Google. With sync, a failed run only means data is a day old.
+4. The credential is used only a few minutes a day inside the job. If the chat app is hacked, the bucket is out of reach.
+5. Sync gives an audit log (file, md5, generation, time) and repeatable answers (snapshot).
+6. A mount needs a FUSE driver and often extra Docker privileges; sync is one script with outbound HTTPS.
+**Where a mount is better:** simpler setup, always fresh, suits live access to huge files. If they want fresher data, run the same sync every 15 min.
+**Inbound/outbound answer:** sync only makes outbound HTTPS (443) calls to Google; no inbound port is opened for Google. We can also limit outbound to Google storage and Azure OpenAI. IT must confirm the NSG allows it.
+**To confirm with IT:** where the service account key lives (best: Workload Identity Federation, no key file; else Azure Key Vault with rotation); encryption at rest; backups.
+**Manager Q&A:** Google reaching our VM? No, we only dial out. Service account leaks? Read-only, one bucket, rotate. Sync fails? Chat keeps the last good copy, alert, retry. Document withdrawn after release? The job must delete its old chunks; ask QMS how withdrawal is shown. Released-only? The file name has only date/time, so ask QMS for a released folder, a label, or a released list.
+**Diagram file:** `qms_architecture.html` in the repo root (architecture, daily workflow, data safety layers).

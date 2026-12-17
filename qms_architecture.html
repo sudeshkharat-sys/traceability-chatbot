@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>QMS data flow - architecture</title>
+<style>
+body{font-family:Arial,sans-serif;margin:20px;color:#222}
+h1{font-size:20px} h2{font-size:16px;margin-top:28px}
+.box{fill:#fff;stroke:#334;stroke-width:1.5} .g{fill:#e8f1ff} .a{fill:#fff4d6} .r{fill:#ffe3e3} .ok{fill:#e3f6e8}
+text{font-size:12px} .t{font-weight:bold} .ar{stroke:#334;stroke-width:1.6;fill:none;marker-end:url(#h)}
+.dash{stroke-dasharray:6 4}
+li{margin:4px 0}
+</style></head><body>
+<h1>QMS knowledge base: architecture and workflow (draft for discussion)</h1>
+
+<h2>1. Architecture: who talks to whom</h2>
+<svg width="1100" height="470" viewBox="0 0 1100 470">
+<defs><marker id="h" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#334"/></marker></defs>
+
+<rect x="10" y="10" width="250" height="450" rx="8" class="box g" fill-opacity=".5"/>
+<text x="25" y="32" class="t">GOOGLE CLOUD (QMS team)</text>
+<rect x="30" y="50" width="210" height="110" rx="6" class="box g"/>
+<text x="40" y="72" class="t">GCS bucket</text>
+<text x="40" y="92">released + unreleased files</text>
+<text x="40" y="110">name = file + date/time stamp</text>
+<text x="40" y="128" fill="#a00">no property for released today</text>
+<rect x="30" y="190" width="210" height="80" rx="6" class="box g"/>
+<text x="40" y="212" class="t">Service account</text>
+<text x="40" y="230">read-only, this bucket only</text>
+<text x="40" y="248">(Storage Object Viewer)</text>
+<rect x="30" y="300" width="210" height="70" rx="6" class="box a"/>
+<text x="40" y="322" class="t">Released list (to agree)</text>
+<text x="40" y="340">folder, label, or index file</text>
+<text x="40" y="358">QMS team owns this</text>
+
+<rect x="300" y="10" width="790" height="450" rx="8" class="box a" fill-opacity=".35"/>
+<text x="315" y="32" class="t">AZURE VM (our app, Docker)</text>
+
+<rect x="320" y="60" width="190" height="100" rx="6" class="box"/>
+<text x="330" y="82" class="t">Sync job (every 24 h)</text>
+<text x="330" y="100">1 list files</text><text x="330" y="115">2 keep released only</text>
+<text x="330" y="130">3 compare md5 + generation</text><text x="330" y="145">4 download new / changed</text>
+
+<rect x="560" y="60" width="190" height="100" rx="6" class="box"/>
+<text x="570" y="82" class="t">Ingest pipeline</text>
+<text x="570" y="100">Docling reads file</text><text x="570" y="115">cut into chunks</text>
+<text x="570" y="130">add metadata:</text><text x="570" y="145">role, product, doc_type</text>
+
+<rect x="800" y="40" width="270" height="70" rx="6" class="box ok"/>
+<text x="810" y="62" class="t">OpenSearch (vector DB)</text>
+<text x="810" y="80">chunks + embeddings + allowed_roles</text><text x="810" y="96">only released documents</text>
+<rect x="800" y="125" width="270" height="70" rx="6" class="box ok"/>
+<text x="810" y="147" class="t">Postgres</text>
+<text x="810" y="165">catalog: file, md5, generation, time</text><text x="810" y="181">audit log, role mapping</text>
+
+<rect x="320" y="240" width="190" height="80" rx="6" class="box"/>
+<text x="330" y="262" class="t">Chat backend</text>
+<text x="330" y="280">checks login token + role</text><text x="330" y="296">adds role filter to search</text>
+<rect x="560" y="240" width="190" height="80" rx="6" class="box"/>
+<text x="570" y="262" class="t">Chat agent (LLM)</text>
+<text x="570" y="280">answers from retrieved</text><text x="570" y="296">chunks only</text>
+<rect x="800" y="240" width="270" height="80" rx="6" class="box r"/>
+<text x="810" y="262" class="t">Azure OpenAI (company resource)</text>
+<text x="810" y="280">question + matching chunks sent</text><text x="810" y="296">not used for training (confirm w/ IT)</text>
+<rect x="320" y="370" width="190" height="60" rx="6" class="box"/>
+<text x="330" y="392" class="t">QMS user (browser)</text><text x="330" y="410">logs in over HTTPS</text>
+
+<path class="ar" d="M240 230 L320 120"/>
+<text x="250" y="165" font-size="11">outbound HTTPS 443</text>
+<path class="ar" d="M240 105 L320 105"/>
+<path class="ar dash" d="M240 335 L320 140"/>
+<path class="ar" d="M510 110 L560 110"/>
+<path class="ar" d="M750 90 L800 80"/>
+<path class="ar" d="M510 140 L800 160"/>
+<path class="ar" d="M415 370 L415 320"/>
+<path class="ar" d="M510 280 L560 280"/>
+<path class="ar" d="M750 280 L800 280"/>
+<path class="ar dash" d="M650 240 Q 760 200 880 110"/>
+<text x="700" y="215" font-size="11">search with role filter</text>
+</svg>
+<ul>
+<li>Solid arrows = normal flow. Dashed = check or search.</li>
+<li>Only the sync job holds the Google login. The chat never touches the bucket.</li>
+<li>Google never calls our VM: no inbound port is opened for it.</li>
+</ul>
+
+<h2>2. Workflow: daily sync, step by step</h2>
+<svg width="1100" height="170" viewBox="0 0 1100 170">
+<defs><marker id="h2" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#334"/></marker></defs>
+<g font-size="12">
+<rect x="5" y="40" width="120" height="70" rx="6" class="box"/><text x="14" y="62" class="t">1 Scheduler</text><text x="14" y="80">starts every</text><text x="14" y="95">24 hours</text>
+<rect x="150" y="40" width="130" height="70" rx="6" class="box"/><text x="158" y="62" class="t">2 Log in</text><text x="158" y="80">service account,</text><text x="158" y="95">read-only</text>
+<rect x="305" y="40" width="130" height="70" rx="6" class="box a"/><text x="313" y="62" class="t">3 Released?</text><text x="313" y="80">skip unreleased</text><text x="313" y="95">files</text>
+<rect x="460" y="40" width="130" height="70" rx="6" class="box"/><text x="468" y="62" class="t">4 Changed?</text><text x="468" y="80">md5 / generation</text><text x="468" y="95">vs last run</text>
+<rect x="615" y="40" width="130" height="70" rx="6" class="box"/><text x="623" y="62" class="t">5 Download</text><text x="623" y="80">safe checks:</text><text x="623" y="95">type, size, zip</text>
+<rect x="770" y="40" width="130" height="70" rx="6" class="box"/><text x="778" y="62" class="t">6 Process</text><text x="778" y="80">chunk + embed +</text><text x="778" y="95">role metadata</text>
+<rect x="925" y="40" width="130" height="70" rx="6" class="box ok"/><text x="933" y="62" class="t">7 Save + log</text><text x="933" y="80">replace old chunks,</text><text x="933" y="95">write audit line</text>
+</g>
+<g stroke="#334" stroke-width="1.6" marker-end="url(#h2)">
+<line x1="125" y1="75" x2="150" y2="75"/><line x1="280" y1="75" x2="305" y2="75"/><line x1="435" y1="75" x2="460" y2="75"/>
+<line x1="590" y1="75" x2="615" y2="75"/><line x1="745" y1="75" x2="770" y2="75"/><line x1="900" y1="75" x2="925" y2="75"/></g>
+<text x="5" y="145" font-size="12">If any step fails: keep the last good data, raise an alert, retry next run. Chat keeps working.</text>
+</svg>
+
+<h2>3. Data safety layers</h2>
+<ol>
+<li><b>Source:</b> read-only service account, one bucket, key kept in Key Vault or Workload Identity (no key file).</li>
+<li><b>Network:</b> outbound HTTPS only to Google storage and Azure OpenAI. Databases and OpenSearch not exposed (close ports 5432, 7474, 7687, 9200, 5000).</li>
+<li><b>Content:</b> only released documents enter the system; zip files checked for size, count, depth and path tricks.</li>
+<li><b>Access:</b> login token and role check on chat; every chunk has allowed_roles; search always filters by role.</li>
+<li><b>Audit:</b> catalog and log of each file fetched and each question asked.</li>
+<li><b>Privacy:</b> question and chunks go only to the company Azure OpenAI resource (policy to confirm).</li>
+</ol>
+<p><b>Open items:</b> how QMS marks released files; role-to-folder mapping; key storage; outbound firewall rule; encryption at rest; backups.</p>
+</body></html>
