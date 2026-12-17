@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>QMS: Google bucket to Azure VM workflow</title>
+<style>
+body{font-family:Arial,sans-serif;margin:20px;color:#222}
+h1{font-size:20px} h2{font-size:16px;margin-top:26px}
+.box{fill:#fff;stroke:#334;stroke-width:1.5} .g{fill:#e8f1ff} .a{fill:#fff4d6} .ok{fill:#e3f6e8} .r{fill:#ffe3e3}
+text{font-size:12px} .t{font-weight:bold}
+li{margin:4px 0}
+</style></head><body>
+<h1>How data gets from the Google bucket to the Azure VM (draft)</h1>
+
+<h2>A. One-time setup (who does what)</h2>
+<svg width="1100" height="150" viewBox="0 0 1100 150">
+<defs><marker id="h" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#334"/></marker></defs>
+<rect x="5" y="30" width="205" height="95" rx="6" class="box g"/>
+<text x="14" y="50" class="t">1 QMS Google admin</text><text x="14" y="68">create read-only service account</text><text x="14" y="83">(Storage Object Viewer,</text><text x="14" y="98">this bucket only)</text><text x="14" y="113">share bucket name + layout</text>
+<rect x="235" y="30" width="205" height="95" rx="6" class="box a"/>
+<text x="244" y="50" class="t">2 IT team</text><text x="244" y="68">keep the login safe:</text><text x="244" y="83">Workload Identity (no key file)</text><text x="244" y="98">or key in Azure Key Vault</text><text x="244" y="113">NSG: allow outbound 443 only</text>
+<rect x="465" y="30" width="205" height="95" rx="6" class="box a"/>
+<text x="474" y="50" class="t">3 QMS team</text><text x="474" y="68">say how a file is "released"</text><text x="474" y="83">(folder, label or list)</text><text x="474" y="98">give role-to-folder mapping</text>
+<rect x="695" y="30" width="205" height="95" rx="6" class="box"/>
+<text x="704" y="50" class="t">4 Developer</text><text x="704" y="68">add google-cloud-storage</text><text x="704" y="83">write test script that</text><text x="704" y="98">lists the bucket files</text>
+<rect x="925" y="30" width="170" height="95" rx="6" class="box ok"/>
+<text x="934" y="50" class="t">5 Connection proved</text><text x="934" y="68">file names printed</text><text x="934" y="83">from the VM</text>
+<g stroke="#334" stroke-width="1.6" marker-end="url(#h)"><line x1="210" y1="77" x2="235" y2="77"/><line x1="440" y1="77" x2="465" y2="77"/><line x1="670" y1="77" x2="695" y2="77"/><line x1="900" y1="77" x2="925" y2="77"/></g>
+</svg>
+
+<h2>B. Daily flow: Google bucket to VM to knowledge base</h2>
+<svg width="1100" height="520" viewBox="0 0 1100 520">
+<defs><marker id="h2" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#334"/></marker></defs>
+<rect x="5" y="5" width="260" height="505" rx="8" class="box g" fill-opacity=".45"/>
+<text x="15" y="25" class="t">GOOGLE CLOUD</text>
+<rect x="25" y="45" width="220" height="90" rx="6" class="box g"/>
+<text x="35" y="65" class="t">GCS bucket</text><text x="35" y="83">released + unreleased files</text><text x="35" y="98">each has md5 + generation</text>
+<rect x="25" y="170" width="220" height="70" rx="6" class="box g"/>
+<text x="35" y="190" class="t">Google login check</text><text x="35" y="208">service account, read-only</text>
+
+<rect x="290" y="5" width="805" height="505" rx="8" class="box a" fill-opacity=".3"/>
+<text x="300" y="25" class="t">AZURE VM (we always dial out; Google never calls us)</text>
+
+<rect x="310" y="45" width="200" height="75" rx="6" class="box"/>
+<text x="320" y="65" class="t">1 Scheduler, every 24 h</text><text x="320" y="83">starts the sync job</text><text x="320" y="98">logs in to Google</text>
+<rect x="540" y="45" width="200" height="75" rx="6" class="box"/>
+<text x="550" y="65" class="t">2 List files</text><text x="550" y="83">ask bucket for names,</text><text x="550" y="98">md5, generation</text>
+<rect x="770" y="45" width="305" height="75" rx="6" class="box a"/>
+<text x="780" y="65" class="t">3 Released only?</text><text x="780" y="83">use QMS rule (folder / label / list)</text><text x="780" y="98">unreleased: skip and never copy</text>
+
+<rect x="310" y="160" width="200" height="75" rx="6" class="box"/>
+<text x="320" y="180" class="t">4 New or changed?</text><text x="320" y="198">compare with Postgres catalog</text><text x="320" y="213">same md5 = skip</text>
+<rect x="540" y="160" width="200" height="75" rx="6" class="box"/>
+<text x="550" y="180" class="t">5 Download</text><text x="550" y="198">check type + size, zip safe,</text><text x="550" y="213">save to synced folder</text>
+<rect x="770" y="160" width="305" height="75" rx="6" class="box ok"/>
+<text x="780" y="180" class="t">6 Catalog row in Postgres</text><text x="780" y="198">name, md5, generation, time, status</text><text x="780" y="213">one log line per file</text>
+
+<rect x="310" y="275" width="200" height="85" rx="6" class="box"/>
+<text x="320" y="295" class="t">7 Read the file</text><text x="320" y="313">Docling: pdf, docx, pptx</text><text x="320" y="328">cut into chunks</text>
+<rect x="540" y="275" width="200" height="85" rx="6" class="box"/>
+<text x="550" y="295" class="t">8 Add metadata</text><text x="550" y="313">product, doc_type,</text><text x="550" y="328">allowed_roles (QMS mapping)</text>
+<rect x="770" y="275" width="305" height="85" rx="6" class="box"/>
+<text x="780" y="295" class="t">9 Embeddings</text><text x="780" y="313">Azure OpenAI turns chunks into numbers</text><text x="780" y="328">(chunk text leaves VM to company Azure)</text>
+
+<rect x="310" y="400" width="320" height="85" rx="6" class="box ok"/>
+<text x="320" y="420" class="t">10 OpenSearch (vector DB)</text><text x="320" y="438">chunks + embeddings + allowed_roles</text><text x="320" y="453">replaced file: old chunks deleted first</text>
+<rect x="680" y="400" width="395" height="85" rx="6" class="box ok"/>
+<text x="690" y="420" class="t">11 Chat at question time</text><text x="690" y="438">login token + role check, search filtered by role,</text><text x="690" y="453">answer from released chunks only. Bucket never touched.</text>
+
+<g stroke="#334" stroke-width="1.6" fill="none" marker-end="url(#h2)">
+<line x1="510" y1="82" x2="540" y2="82"/><line x1="740" y1="82" x2="770" y2="82"/>
+<path d="M922 120 L922 140 L410 140 L410 160"/>
+<line x1="510" y1="197" x2="540" y2="197"/><line x1="740" y1="197" x2="770" y2="197"/>
+<path d="M922 235 L922 255 L410 255 L410 275"/>
+<line x1="510" y1="317" x2="540" y2="317"/><line x1="740" y1="317" x2="770" y2="317"/>
+<path d="M922 360 L922 380 L470 380 L470 400"/>
+<line x1="630" y1="442" x2="680" y2="442"/>
+<path d="M245 90 L310 82" stroke-dasharray="6 4"/>
+<path d="M245 205 L310 100" stroke-dasharray="6 4"/>
+</g>
+<text x="250" y="150" font-size="11" fill="#a00">outbound HTTPS 443</text>
+</svg>
+<ul>
+<li>Dashed lines = calls from the VM to Google. The VM always starts them (outbound).</li>
+<li>Steps 3 and 4 are the safety gates: only released files, and only changed files, move on.</li>
+<li>If any step fails: keep the last good data, raise an alert, retry next run. Chat keeps working.</li>
+<li>Step 9 sends chunk text to the company Azure OpenAI resource. Policy still to confirm with the manager and IT.</li>
+</ul>
+
+<h2>C. Mount option (shown only for comparison)</h2>
+<p>Mount: the bucket appears as a folder (e.g. /mnt/qms-bucket) through a FUSE driver, and the app reads files live. We prefer sync because
+the bucket also holds unreleased files, the Google login would stay on the VM all day, and a Google outage would slow the chat.</p>
+</body></html>

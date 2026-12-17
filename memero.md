@@ -318,3 +318,43 @@ A mount makes the bucket look like a local folder, so it is harder to control an
 **To confirm with IT:** where the service account key lives (best: Workload Identity Federation, no key file; else Azure Key Vault with rotation); encryption at rest; backups.
 **Manager Q&A:** Google reaching our VM? No, we only dial out. Service account leaks? Read-only, one bucket, rotate. Sync fails? Chat keeps the last good copy, alert, retry. Document withdrawn after release? The job must delete its old chunks; ask QMS how withdrawal is shown. Released-only? The file name has only date/time, so ask QMS for a released folder, a label, or a released list.
 **Diagram file:** `qms_architecture.html` in the repo root (architecture, daily workflow, data safety layers).
+
+## QMS developer task list (Dec 2026) - nothing built yet; order matters
+**Goal:** get released QMS documents from the Google bucket onto the Azure VM, then into Postgres and OpenSearch, with role-based access.
+
+**Step 1 - Access (people outside our team; blocks everything else)**
+- QMS Google admin: create a service account, role Storage Object Viewer on that one bucket only; give us bucket name and folder layout.
+- IT: key handling. Best = Workload Identity Federation (no key file). Else key in Azure Key Vault + rotation plan.
+- IT: allow OUTBOUND HTTPS (443) from the VM to Google storage. Open no inbound port.
+- QMS team: tell us how a file is marked released (released folder, label, or released list). File name alone is not enough.
+- QMS team: role-to-folder / document-type mapping table.
+
+**Step 2 - Prove the connection (developer, small)**
+- Add `google-cloud-storage` to the backend image requirements.
+- Write a tiny script that lists the bucket files. Done when it prints the names.
+
+**Step 3 - Sync job (developer)**
+- Runs every 24 h (scheduler / `invoke` task). Keep only released files.
+- Compare md5 + generation with the last run; download only new or changed files to a folder on the VM.
+- Safe download rules: allowed types only, size limit, zip checks (file count, depth, no zip-slip).
+- New Postgres catalog table: file name, generation, md5, released flag, time, status. Log one line per file.
+- On failure: keep last good data, raise an alert, retry next run.
+
+**Step 4 - Postgres and embeddings (reuse the existing pipeline, change four things)**
+- Read from the synced folder (today a hand-filled `DOCUMENT_INPUT_DIRECTORY`).
+- Accept docx and pptx, not only pdf (scanner reads only `*.pdf` today).
+- Add metadata to every chunk: product, model, plant, part_no, doc_type, source, allowed_roles.
+- When a file is replaced, delete its old chunks (today old and new text can both be searchable).
+
+**Step 5 - Role filter and privacy (developer)**
+- Token + role check on the chat WebSocket (today it trusts `user_id` and `agent_type` from the browser).
+- Every search filters by `allowed_roles`. Prefer a separate QMS index or a metadata filter.
+- Audit table: who asked what, which documents were used.
+- Close published ports for Postgres, Neo4j, OpenSearch, backend 5000 (needs approval; check who uses them first).
+
+**Step 6 - Later**
+- xlsx measurements into Postgres tables + fixed-SQL tool (needs sample files and a mapping per template).
+- mp4 speech-to-text only if QMS says it matters.
+
+**Unknowns to ask:** bucket size and VM disk space; first-load time; may QMS text go to Azure OpenAI; compliance standards; which agent serves QMS; how a withdrawn document is shown.
+**Definition of done (for testing):** 20 real questions with known answers; an unreleased file never appears in any answer; a user without the role never sees a restricted document.
