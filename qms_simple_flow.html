@@ -1,71 +1,67 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>QMS simple flow: Google to Azure</title>
+<html lang="en"><head><meta charset="utf-8"><title>QMS flow: first full load, then daily new/changed only</title>
 <style>
 body{font-family:Arial,sans-serif;margin:20px;color:#222}
-h1{font-size:20px}
-.box{fill:#fff;stroke:#334;stroke-width:1.5} .g{fill:#e8f1ff} .a{fill:#fff4d6} .ok{fill:#e3f6e8}
-text{font-size:13px} .t{font-weight:bold}
+h1{font-size:20px} h2{font-size:16px;margin-top:24px}
+.box{fill:#fff;stroke:#334;stroke-width:1.5} .g{fill:#e8f1ff} .a{fill:#fff4d6} .ok{fill:#e3f6e8} .r{fill:#ffe3e3}
+text{font-size:12.5px} .t{font-weight:bold}
 li{margin:5px 0}
 </style></head><body>
-<h1>QMS data: from Google to Azure, then what we do with it</h1>
-<svg width="1100" height="330" viewBox="0 0 1100 330">
+<h1>QMS data: Google bucket to Azure VM (two phases)</h1>
+
+<h2>Phase 1: First load (run once, fetch and embed everything released)</h2>
+<svg width="1100" height="190" viewBox="0 0 1100 190">
 <defs><marker id="h" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#334"/></marker></defs>
+<rect x="5" y="30" width="165" height="120" rx="8" class="box g"/>
+<text x="14" y="52" class="t">GOOGLE BUCKET</text><text x="14" y="72">all files</text><text x="14" y="88">released + unreleased</text>
+<rect x="195" y="30" width="165" height="120" rx="8" class="box a"/>
+<text x="204" y="52" class="t">1 List + filter</text><text x="204" y="72">keep RELEASED only</text><text x="204" y="88">note md5 + generation</text><text x="204" y="104">of every file</text>
+<rect x="385" y="30" width="165" height="120" rx="8" class="box"/>
+<text x="394" y="52" class="t">2 Download ALL</text><text x="394" y="72">to a folder on the</text><text x="394" y="88">Azure VM (outbound</text><text x="394" y="104">only)</text>
+<rect x="575" y="30" width="165" height="120" rx="8" class="box a"/>
+<text x="584" y="52" class="t">3 Segregate</text><text x="584" y="72">tag product, type,</text><text x="584" y="88">allowed roles</text><text x="584" y="104">(QMS mapping)</text>
+<rect x="765" y="30" width="165" height="120" rx="8" class="box"/>
+<text x="774" y="52" class="t">4 Embed ALL</text><text x="774" y="72">chunk + embeddings</text><text x="774" y="88">(Azure OpenAI)</text><text x="774" y="104">may take long</text>
+<rect x="955" y="30" width="140" height="120" rx="8" class="box ok"/>
+<text x="964" y="52" class="t">5 Save</text><text x="964" y="72">OpenSearch: chunks</text><text x="964" y="88">Postgres: catalog</text><text x="964" y="104">(md5, generation)</text>
+<g stroke="#334" stroke-width="1.7" marker-end="url(#h)"><line x1="170" y1="90" x2="195" y2="90"/><line x1="360" y1="90" x2="385" y2="90"/><line x1="550" y1="90" x2="575" y2="90"/><line x1="740" y1="90" x2="765" y2="90"/><line x1="930" y1="90" x2="955" y2="90"/></g>
+</svg>
 
-<rect x="5" y="20" width="170" height="130" rx="8" class="box g"/>
-<text x="15" y="44" class="t">GOOGLE</text>
-<text x="15" y="66">Bucket with QMS files</text>
-<text x="15" y="84">(released + unreleased)</text>
-
-<rect x="215" y="20" width="170" height="130" rx="8" class="box"/>
-<text x="225" y="44" class="t">1 FETCH</text>
-<text x="225" y="66">Every 24 hours the VM</text>
-<text x="225" y="84">calls Google (outbound)</text>
-<text x="225" y="102">and copies new or</text>
-<text x="225" y="120">changed files</text>
-
-<rect x="425" y="20" width="170" height="130" rx="8" class="box a"/>
-<text x="435" y="44" class="t">2 FILTER</text>
-<text x="435" y="66">Keep RELEASED files</text>
-<text x="435" y="84">only. Unreleased files</text>
-<text x="435" y="102">are skipped and never</text>
-<text x="435" y="120">copied</text>
-
-<rect x="635" y="20" width="170" height="130" rx="8" class="box a"/>
-<text x="645" y="44" class="t">3 SEGREGATE</text>
-<text x="645" y="66">Tag each file with</text>
-<text x="645" y="84">product, type and which</text>
-<text x="645" y="102">roles may see it (QMS</text>
-<text x="645" y="120">mapping)</text>
-
-<rect x="845" y="20" width="250" height="130" rx="8" class="box"/>
-<text x="855" y="44" class="t">4 PROCESS</text>
-<text x="855" y="66">Read file, cut into small</text>
-<text x="855" y="84">pieces, turn into numbers</text>
-<text x="855" y="102">(embeddings) with the</text>
-<text x="855" y="120">company Azure OpenAI</text>
-
-<rect x="635" y="200" width="460" height="110" rx="8" class="box ok"/>
-<text x="645" y="224" class="t">5 STORE (on Azure VM)</text>
-<text x="645" y="246">Postgres: file list, md5, time, who may see (audit)</text>
-<text x="645" y="266">OpenSearch: pieces + numbers + allowed roles</text>
-<text x="645" y="286">Replaced file: old pieces deleted first</text>
-
-<rect x="215" y="200" width="370" height="110" rx="8" class="box ok"/>
-<text x="225" y="224" class="t">6 CHAT</text>
-<text x="225" y="246">User logs in, role is checked</text>
-<text x="225" y="266">Search only shows pieces that role may see</text>
-<text x="225" y="286">Bucket is never touched by the chat</text>
-
-<g stroke="#334" stroke-width="1.7" fill="none" marker-end="url(#h)">
-<line x1="175" y1="85" x2="215" y2="85"/><line x1="385" y1="85" x2="425" y2="85"/>
-<line x1="595" y1="85" x2="635" y2="85"/><line x1="805" y1="85" x2="845" y2="85"/>
-<path d="M970 150 L970 175 L865 175 L865 200"/>
-<line x1="635" y1="255" x2="585" y2="255"/>
+<h2>Phase 2: Scheduled check (every 24 h, only new or changed files)</h2>
+<svg width="1100" height="330" viewBox="0 0 1100 330">
+<defs><marker id="h2" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#334"/></marker></defs>
+<rect x="5" y="30" width="165" height="110" rx="8" class="box a"/>
+<text x="14" y="52" class="t">1 Scheduler</text><text x="14" y="72">starts every 24 h</text><text x="14" y="88">lists the bucket</text><text x="14" y="104">(released only)</text>
+<rect x="195" y="30" width="185" height="110" rx="8" class="box a"/>
+<text x="204" y="52" class="t">2 Compare with catalog</text><text x="204" y="72">for each file, look up</text><text x="204" y="88">Postgres: same md5 and</text><text x="204" y="104">generation as before?</text>
+<rect x="415" y="10" width="190" height="70" rx="8" class="box"/>
+<text x="424" y="32" class="t">Same: SKIP</text><text x="424" y="50">no download, no embedding</text>
+<rect x="415" y="95" width="190" height="75" rx="8" class="box r"/>
+<text x="424" y="117" class="t">Withdrawn / gone</text><text x="424" y="135">delete its chunks and</text><text x="424" y="150">mark in catalog</text>
+<rect x="415" y="185" width="190" height="75" rx="8" class="box ok"/>
+<text x="424" y="207" class="t">NEW or CHANGED</text><text x="424" y="225">go on to next steps</text><text x="424" y="240">(changed: old chunks out)</text>
+<rect x="640" y="185" width="140" height="75" rx="8" class="box"/>
+<text x="649" y="207" class="t">3 Download</text><text x="649" y="225">only these files</text>
+<rect x="805" y="185" width="140" height="75" rx="8" class="box a"/>
+<text x="814" y="207" class="t">4 Segregate</text><text x="814" y="225">tag roles + product</text>
+<rect x="970" y="185" width="125" height="75" rx="8" class="box"/>
+<text x="979" y="207" class="t">5 Embed</text><text x="979" y="225">only these files</text>
+<rect x="640" y="275" width="455" height="45" rx="8" class="box ok"/>
+<text x="650" y="294" class="t">6 Save + log</text><text x="650" y="310">update OpenSearch and Postgres catalog (new md5, generation, time); one log line per file</text>
+<g stroke="#334" stroke-width="1.7" fill="none" marker-end="url(#h2)">
+<line x1="170" y1="85" x2="195" y2="85"/>
+<path d="M380 70 L415 45"/><path d="M380 90 L415 130"/><path d="M380 110 L415 220"/>
+<line x1="605" y1="222" x2="640" y2="222"/><line x1="780" y1="222" x2="805" y2="222"/><line x1="945" y1="222" x2="970" y2="222"/>
+<path d="M1030 260 L1030 275"/>
 </g>
 </svg>
+
 <ul>
-<li>Google never calls our VM. The VM always starts the call (outbound HTTPS only).</li>
-<li>Safety gates: step 2 (released only) and step 3 (roles) happen before the chat can see anything.</li>
-<li>If a run fails, the last good data stays and chat keeps working.</li>
+<li>Phase 1 runs once and can take hours for a big bucket. After it, the catalog in Postgres remembers every file's md5 and generation.</li>
+<li>Phase 2 uses that catalog to decide per file: same = skip, new or changed = download and embed, gone = delete its chunks. Only the small difference is embedded each day.</li>
+<li>Google never calls our VM. The VM always dials out over HTTPS.</li>
+<li>Unreleased files are filtered out in both phases, so they never reach the VM or the chat.</li>
+<li>If a run fails: keep the last good data, alert, retry next run. The chat keeps working.</li>
+<li>Chat at question time: login and role check, search filtered by allowed roles, bucket never touched.</li>
 </ul>
 </body></html>
