@@ -358,3 +358,25 @@ A mount makes the bucket look like a local folder, so it is harder to control an
 
 **Unknowns to ask:** bucket size and VM disk space; first-load time; may QMS text go to Azure OpenAI; compliance standards; which agent serves QMS; how a withdrawn document is shown.
 **Definition of done (for testing):** 20 real questions with known answers; an unreleased file never appears in any answer; a user without the role never sees a restricted document.
+
+## QMS: how we connect to Google, and released vs unreleased (Dec 18 2026)
+**Two phases (diagram `qms_simple_flow.html`):** Phase 1 = one-time full load (list, keep released, download all, tag roles, embed all, save OpenSearch + Postgres catalog with md5 + generation).
+Phase 2 = every 24 h: list, compare with catalog; same md5/generation = skip; new or changed = download, tag, embed only these. Deleting chunks of withdrawn/replaced files is NOT in the diagram for now (user said leave it out); the older task list above still mentions it, decide later.
+
+**Connection method:** Python library `google-cloud-storage` inside the sync job (`client.list_blobs`, `blob.download_to_filename`; blob has `.name`, `.md5_hash`, `.generation`, `.updated`, `.metadata`). Login = read-only service account (Storage Object Viewer).
+Prove identity by Workload Identity Federation (best, no key file) or a JSON key in Azure Key Vault with rotation. IT allows outbound 443 only. Other tools considered: `gcloud storage rsync` / `gsutil rsync` and `rclone` (easy copy, but cannot apply our released rule or catalog), `gcsfuse` mount (not chosen), Google Storage Transfer Service (QMS pushes to Azure Blob; extra storage to secure). Library call names are from memory of the docs; developer should re-check.
+
+**Released vs unreleased: the bucket has no marker today, file name only has a date/time stamp (not enough).** Options, best first:
+A. QMS keeps a separate `released/` folder or bucket; service account is granted access to ONLY that part (Google enforces it).
+B. QMS sets a label/custom metadata (for example `status=released`); our job reads `blob.metadata` (our code enforces it).
+C. QMS gives a list/index of released files (can drift from the bucket).
+Fail-safe: no clear released mark = unreleased; never copy first and filter later; log every skipped and copied file.
+Question for QMS: can you put verified files in a separate `released` folder, or set a label when verified?
+
+**If the separation job also falls to us (no marker from QMS): approval gate**
+1. Job LISTS the bucket only, records each file in the Postgres catalog as `pending` (name, md5, generation, time). No download, no embedding.
+2. A file becomes `released` by: (a) an approval page used by one or two named QMS approvers (records who and when), or (b) an uploaded released list (CSV/index), or (c) a status field inside the document (only if QMS confirms it is always present; do not rely on it alone).
+3. Only `released` files are downloaded, tagged with roles, embedded and saved.
+4. Default is unreleased. A changed file goes back to `pending` until approved again (manager decision, may feel slow).
+5. Developer work: `status` + approver columns in the catalog; approver role in login; approval page or list import; sync job downloads only `released`; audit rows.
+Role segregation is separate: `allowed_roles` on each chunk from the QMS role mapping.
